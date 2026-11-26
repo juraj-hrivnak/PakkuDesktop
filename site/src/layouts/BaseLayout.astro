@@ -26,11 +26,21 @@ const ogImageAlt = 'Pakku Desktop home screen';
 const showDolphin = Astro.props.showDolphin ?? true;
 ---
 <!DOCTYPE html>
-<html lang="en" data-theme="pakku">
+<html lang="en" data-theme="pakku-yellow">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#000000" />
+<meta name="theme-color" content="#ffd700" />
+<script is:inline>
+  try {
+    const theme = localStorage.getItem('pakku-theme');
+    if (theme === 'pakku' || theme === 'pakku-yellow') {
+      document.documentElement.dataset.theme = theme;
+      document.querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', theme === 'pakku' ? '#000000' : '#ffd700');
+    }
+  } catch {}
+</script>
 <title>{title}</title>
 <meta name="description" content={description} />
 <meta name="robots" content="index, follow" />

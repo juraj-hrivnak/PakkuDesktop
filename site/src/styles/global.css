@@ -6,12 +6,11 @@
 }
 
 @plugin "daisyui" {
-  themes: pakku --default, pakku-yellow;
+  themes: pakku-yellow --default, pakku;
 }
 
 @plugin "daisyui/theme" {
   name: "pakku";
-  default: true;
   color-scheme: dark;
 
   --color-base-100: #000000;
@@ -47,6 +46,7 @@
 
 @plugin "daisyui/theme" {
   name: "pakku-yellow";
+  default: true;
   color-scheme: light;
 
   --color-base-100: #ffd700;
@@ -84,6 +84,8 @@
 :root,
 [data-theme="pakku"] {
   --nav-h: 50px;
+  --hero-size: clamp(4rem, 16vw, 12rem);
+  --pakku-texel: calc(var(--hero-size) / 48);
   --heading: #ffffff;
   --tagline: rgb(255 255 255 / 0.72);
   --cyan: #00ffff;
@@ -95,6 +97,9 @@
   --pakku-btn-hover-fg: #ffffff;
   --pakku-btn-hover-bg: rgb(0 255 255 / 0.05);
   --pakku-btn-hover-border: var(--cyan);
+  --pakku-primary-hover: var(--cyan);
+  --pakku-primary-hover-bg: rgb(0 255 255 / 0.05);
+  --shots-wave-line: #003838;
   --label: #9da0a8;
   --glow: rgb(0 255 255 / 0.32);
   --pane-border: rgb(255 255 255 / 0.12);
@@ -109,6 +114,9 @@
   --pakku-btn-hover-fg: #000000;
   --pakku-btn-hover-bg: rgb(0 0 0 / 0.05);
   --pakku-btn-hover-border: #000000;
+  --pakku-primary-hover: #006666;
+  --pakku-primary-hover-bg: rgb(0 102 102 / 0.08);
+  --shots-wave-line: #d6b400;
   --label: rgb(0 0 0 / 0.6);
   --glow: rgb(0 0 0 / 0.25);
   --pane-border: rgb(0 0 0 / 0.35);
@@ -170,15 +178,15 @@
 
 .pakku-btn--primary:hover,
 .pakku-btn--primary:focus-visible {
-  border-color: #00ffff;
+  border-color: var(--pakku-primary-hover);
   background-color: transparent;
-  color: #00ffff;
+  color: var(--pakku-primary-hover);
 }
 
 .pakku-btn--primary:active {
-  border-color: #00ffff;
-  background-color: rgb(0 255 255 / 0.05);
-  color: #00ffff;
+  border-color: var(--pakku-primary-hover);
+  background-color: var(--pakku-primary-hover-bg);
+  color: var(--pakku-primary-hover);
   transform: translateY(1px);
 }
 
@@ -622,6 +630,8 @@ a:has(> .ext),
   z-index: 30;
   width: 100%;
   height: 100%;
+  font-size: var(--hero-size);
+  image-rendering: pixelated;
   pointer-events: none;
 }
 
@@ -678,13 +688,47 @@ a:has(> .ext),
 
 /* ============ showcase: original two-column CLI/Desktop wall, improved ============
    Sticky headings are solid chips so they stay readable over the screenshots
-   in both themes; panes dim until they reach the middle of the viewport. */
+   in both themes. Wave edges hide the dolphin under the section. */
 .shots {
+  position: relative;
+  z-index: 34;
+  --shots-wave-rows: 16;
+  --shots-wave: calc(var(--pakku-texel) * var(--shots-wave-rows));
+  /* solid middle overlaps the wave's bottom two rows */
+  background: linear-gradient(
+    to bottom,
+    transparent calc(var(--shots-wave) - var(--pakku-texel) * 2),
+    var(--color-base-100) calc(var(--shots-wave) - var(--pakku-texel) * 2),
+    var(--color-base-100) calc(100% - var(--shots-wave) + var(--pakku-texel) * 2),
+    transparent calc(100% - var(--shots-wave) + var(--pakku-texel) * 2)
+  );
   padding: 0 0 clamp(3rem, 8vh, 5rem);
   scroll-margin-top: calc(var(--nav-h) + 8px);
 }
 
+.shots-wave {
+  position: absolute;
+  left: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: var(--shots-wave);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.shots-wave--top {
+  top: 0;
+}
+
+.shots-wave--bottom {
+  bottom: 0;
+  transform: scaleY(-1);
+}
+
 .shots-stage {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -789,10 +833,6 @@ a:has(> .ext),
   }
 }
 
-.shots-stage {
-  perspective: 1200px;
-}
-
 .shots-pane {
   display: block;
   width: 100%;
@@ -801,8 +841,7 @@ a:has(> .ext),
   border-radius: var(--radius-box);
   background: var(--pane-bg);
   box-shadow: 0 18px 48px rgb(0 0 0 / 0.35);
-  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-  will-change: transform;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
 [data-theme="pakku-yellow"] .shots-pane {
@@ -859,32 +898,9 @@ a:has(> .ext),
   --badge-fg: var(--color-primary-content);
 }
 
-/* scroll-driven highlight: the active pair pops forward in 3D space —
-   no border or outline change, just scale + depth tilt */
-.shots-item.is-active .shots-pane {
-  transform: scale(1.05) translateZ(26px);
-}
-
-.shots-cli .shots-item.is-active .shots-pane {
-  transform: scale(1.05) translateZ(26px) rotateY(3deg);
-}
-
-.shots-desk .shots-item.is-active .shots-pane {
-  transform: scale(1.05) translateZ(26px) rotateY(-3deg);
-}
-
-@media (max-width: 767px) {
-  .shots-item.is-active .shots-pane,
-  .shots-cli .shots-item.is-active .shots-pane,
-  .shots-desk .shots-item.is-active .shots-pane {
-    transform: scale(1.02);
-  }
-}
-
-/* no dimming — the active pane only changes size (3D pop above) */
 .shots-pane { cursor: zoom-in; }
 
-/* lightbox: click a screenshot to view it, click again to zoom, click away or X to close */
+/* lightbox: click a screenshot to view it, click away or X to close */
 .lightbox {
   position: fixed;
   inset: 0;
@@ -909,7 +925,6 @@ a:has(> .ext),
   max-height: 88vh;
   border-radius: 6px;
   box-shadow: 0 30px 90px rgb(0 0 0 / 0.6);
-  cursor: zoom-in;
   opacity: 0;
   transform: scale(0.92);
   transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.2s ease;
@@ -918,22 +933,6 @@ a:has(> .ext),
 .lightbox.open .lightbox-img {
   opacity: 1;
   transform: scale(1);
-}
-
-.lightbox.zoomed {
-  display: block;
-  overflow: auto;
-  padding: 0;
-}
-
-.lightbox.zoomed .lightbox-img {
-  display: block;
-  margin: 4vmin auto;
-  max-width: none;
-  max-height: none;
-  width: auto;
-  height: auto;
-  cursor: zoom-out;
 }
 
 .lightbox-x {
@@ -955,8 +954,8 @@ a:has(> .ext),
 
 .lightbox-x:hover,
 .lightbox-x:focus-visible {
-  border-color: var(--cyan);
-  color: var(--cyan);
+  border-color: var(--pakku-primary-hover);
+  color: var(--pakku-primary-hover);
   outline: none;
 }
 

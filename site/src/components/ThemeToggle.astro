@@ -2,19 +2,43 @@
   class="theme-btn"
   id="themeBtn"
   type="button"
-  aria-pressed="false"
+  aria-pressed="true"
   aria-label="Toggle yellow background"
   title="Toggle yellow background"
 ></button>
 
 <script>
+  const KEY = 'pakku-theme';
+  const root = document.documentElement;
   const btn = document.getElementById('themeBtn');
+
+  const apply = (theme: string) => {
+    root.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'pakku' ? '#000000' : '#ffd700');
+    btn?.setAttribute('aria-pressed', theme === 'pakku-yellow' ? 'true' : 'false');
+  };
+  const stored = () => {
+    try {
+      return localStorage.getItem(KEY);
+    } catch {
+      return null;
+    }
+  };
+
   if (btn instanceof HTMLButtonElement) {
+    apply(root.dataset.theme ?? 'pakku-yellow');
     btn.addEventListener('click', () => {
-      const root = document.documentElement;
-      const next = root.getAttribute('data-theme') === 'pakku-yellow' ? 'pakku' : 'pakku-yellow';
-      root.setAttribute('data-theme', next);
-      btn.setAttribute('aria-pressed', next === 'pakku-yellow' ? 'true' : 'false');
+      const next = root.dataset.theme === 'pakku-yellow' ? 'pakku' : 'pakku-yellow';
+      apply(next);
+      try {
+        localStorage.setItem(KEY, next);
+      } catch {}
     });
   }
+
+  addEventListener('pageshow', (e) => {
+    const theme = stored();
+    if (e.persisted && (theme === 'pakku' || theme === 'pakku-yellow')) apply(theme);
+  });
 </script>

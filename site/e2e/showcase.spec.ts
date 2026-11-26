@@ -45,43 +45,37 @@ test.describe("two-column showcase, one-sided features", () => {
     await expect(h.locator(".badge")).toHaveCSS("color", "rgb(16, 16, 16)");
   });
 
-  test("scrolling highlights the nearest pane in 3D and moves the pinned text", async ({ page }) => {
+  test("panes do not scale on scroll; no active highlight", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator(".shots")).toHaveClass(/has-spy/);
-    const activeFeat = () => page.evaluate(() => document.querySelector(".shots-item.is-active")?.dataset.feat ?? null);
-    // 3D pop highlight, no border/outline change (first pair: real images both sides)
-    const styles = await page.evaluate(() => {
-      const active = document.querySelector(".shots-item.is-active img.shots-pane") as HTMLElement;
-      const other = document.querySelector(".shots-item:not(.is-active) img.shots-pane") as HTMLElement;
-      const a = getComputedStyle(active);
-      const o = getComputedStyle(other);
-      return { transform: a.transform, aBorder: a.borderTopColor, oBorder: o.borderTopColor };
-    });
-    expect(styles.transform).not.toBe("none");
-    expect(styles.aBorder).toBe(styles.oBorder);
-    expect(await activeFeat()).toBe("0");
-    // scroll to the CI/CD feature on the CLI side
+    await expect(page.locator(".shots")).not.toHaveClass(/has-spy/);
+    await expect(page.locator(".shots-item.is-active")).toHaveCount(0);
+
+    const transformBefore = await page.evaluate(() =>
+      getComputedStyle(document.querySelector("img.shots-pane")!).transform,
+    );
+    expect(transformBefore).toBe("none");
+
     await page.evaluate(() => {
       const el = document.querySelector('.shots-cli .shots-item[data-feat="4"]')!;
       window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - innerHeight * 0.4);
     });
     await page.waitForTimeout(300);
-    expect(await activeFeat()).toBe("4");
-    // still two columns, no center column
+
+    await expect(page.locator(".shots-item.is-active")).toHaveCount(0);
+    const transformAfter = await page.evaluate(() =>
+      getComputedStyle(document.querySelector("img.shots-pane")!).transform,
+    );
+    expect(transformAfter).toBe("none");
+
     const layout = await page.evaluate(() => ({
       cols: getComputedStyle(document.querySelector(".shots-stage")!).gridTemplateColumns.split(" ").length,
       children: document.querySelector(".shots-stage")!.children.length,
     }));
     expect(layout.cols).toBe(2);
     expect(layout.children).toBe(2);
-    // panes are never dimmed — only the active one changes size
-    const opacities = await page.evaluate(() =>
-      [...document.querySelectorAll(".shots-item")].map((el) => getComputedStyle(el).opacity),
-    );
-    expect(opacities.every((o) => o === "1")).toBe(true);
   });
 
-  test("click opens a lightbox; second click zooms; backdrop and X close it", async ({ page }) => {
+  test("click opens a lightbox; backdrop and X close it", async ({ page }) => {
     await page.goto("/");
     const pane = page.locator(".shots-cli img.shots-pane").first();
     await pane.scrollIntoViewIfNeeded();
@@ -96,15 +90,9 @@ test.describe("two-column showcase, one-sided features", () => {
     // lightbox uses the largest srcset variant, not the pixelated pane thumbnail
     const natural = await page.locator("#lightboxImg").evaluate((img: HTMLImageElement) => img.naturalWidth);
     expect(natural).toBeGreaterThan(1500);
-    // second click on the image zooms (visibly larger), third un-zooms
-    const fitWidth = await page.locator("#lightboxImg").evaluate((img) => img.getBoundingClientRect().width);
+    // click on the image does not zoom
     await page.locator("#lightboxImg").click();
-    await expect(lb).toHaveClass(/zoomed/);
-    // zoom animates via transform
-    await expect.poll(async () => page.locator("#lightboxImg").evaluate((img) => (img as HTMLElement).style.transform)).toContain("scale");
-    const zoomWidth = await page.locator("#lightboxImg").evaluate((img) => img.getBoundingClientRect().width);
-    expect(zoomWidth).toBeGreaterThan(fitWidth);
-    await page.locator("#lightboxImg").click();
+    await expect(lb).toBeVisible();
     await expect(lb).not.toHaveClass(/zoomed/);
     // click away (backdrop) closes
     await page.mouse.click(8, 8);
@@ -132,16 +120,80 @@ test.describe("two-column showcase, one-sided features", () => {
     expect(pos.deskRight).toBeGreaterThan(pos.vw * 0.8);
   });
 
-  test("dolphin is untouched: canvas above content, drag hitbox interactive", async ({ page }) => {
+  test("dolphin is above content but under showcase with wavy water edges", async ({ page }) => {
     await page.goto("/");
-    const z = await page.evaluate(() => ({
-      gl: getComputedStyle(document.getElementById("gl")!).zIndex,
-      hit: getComputedStyle(document.getElementById("dolphin-hit")!).zIndex,
-      main: getComputedStyle(document.querySelector(".home-main")!).zIndex,
-    }));
+    const z = await page.evaluate(() => {
+      const shots = document.querySelector(".shots")!;
+      const s = getComputedStyle(shots);
+      return {
+        gl: getComputedStyle(document.getElementById("gl")!).zIndex,
+        hit: getComputedStyle(document.getElementById("dolphin-hit")!).zIndex,
+        main: getComputedStyle(document.querySelector(".home-main")!).zIndex,
+        shots: s.zIndex,
+        shotsBgImage: s.backgroundImage,
+        waves: document.querySelectorAll("canvas.shots-wave").length,
+      };
+    });
     expect(z.gl).toBe("30");
     expect(z.hit).toBe("33");
     expect(z.main).toBe("auto");
+    expect(z.shots).toBe("34");
+    expect(z.shotsBgImage).toContain("linear-gradient");
+    expect(z.waves).toBe(2);
+  });
+
+  test("waves render in WebGL at texel resolution and animate while visible", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(() => {
+      const s = document.querySelector(".shots")!;
+      window.scrollTo(0, s.getBoundingClientRect().top + window.scrollY - 200);
+    });
+    const wave = page.locator("canvas.shots-wave--top");
+    const info = await wave.evaluate((c: HTMLCanvasElement) => ({
+      h: c.height,
+      texel: c.getBoundingClientRect().height / c.height,
+      cols: c.width,
+      cssW: c.getBoundingClientRect().width,
+      webgl: c.getContext("webgl") !== null,
+    }));
+    expect(info.h).toBe(16);
+    expect(info.texel).toBeGreaterThan(1);
+    expect(info.cols).toBeLessThan(info.cssW / 2);
+    expect(info.webgl).toBe(true);
+    const snap = () => wave.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+    const first = await snap();
+    await expect.poll(snap, { timeout: 3000 }).not.toBe(first);
+  });
+
+  test("largest srcset variants are preloaded before lightbox open", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("load");
+
+    const expected = await page.evaluate(() => {
+      const fullSrc = (img: HTMLImageElement) => {
+        const ss = img.getAttribute("srcset");
+        if (!ss) return img.currentSrc || img.src;
+        let best = ss.split(",")[0].trim().split(/\s+/);
+        for (const part of ss.split(",")) {
+          const p = part.trim().split(/\s+/);
+          if (parseInt(p[1] ?? "0", 10) > parseInt(best[1] ?? "0", 10)) best = p;
+        }
+        return new URL(best[0], location.href).href;
+      };
+      return [...document.querySelectorAll<HTMLImageElement>("img.shots-pane")].map(fullSrc);
+    });
+    expect(expected.length).toBeGreaterThan(0);
+
+    await expect
+      .poll(async () =>
+        page.evaluate((urls) => {
+          const loaded = new Set(
+            performance.getEntriesByType("resource").map((e) => (e as PerformanceResourceTiming).name),
+          );
+          return urls.every((u) => loaded.has(u));
+        }, expected),
+      )
+      .toBe(true);
   });
 
   test("no horizontal overflow on mobile, columns stack", async ({ page }) => {

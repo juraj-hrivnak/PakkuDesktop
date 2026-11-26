@@ -84,6 +84,8 @@ features.forEach((f, i) => {
 });
 ---
 <section class="shots" aria-label="Showcase" data-showcase>
+  <canvas class="shots-wave shots-wave--top" aria-hidden="true"></canvas>
+  <canvas class="shots-wave shots-wave--bottom" aria-hidden="true"></canvas>
   <div class="shots-stage">
     {cols.map((col) => {
       const blocks = col.key === 'cli' ? left : right;
@@ -125,4 +127,5 @@ features.forEach((f, i) => {
 
 <script>
   import './Showcase.client.ts';
+  import './ShowcaseWaves.client.ts';
 </script>

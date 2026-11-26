@@ -5,11 +5,15 @@ const MODEL_URL = '/dolphin.glb';
 const CAMERA = { fov: 40, distance: 11, near: 4, far: 30 } as const;
 const ANIM_FPS = 30;
 
-// Model is ~6 units long. Layout numbers below are world units at load-time zoom.
+// Model is ~6 units long. Layout numbers below are world units at scale 1.
 const HALF_LENGTH = 3;
-const EDGE_MARGIN = 0.3;
-const BOB = 0.06;
+const EDGE_MARGIN = 0.35;
+const BOB = 0.07;
 const MAX_WIDTH = 0.8;
+
+// Body size tracks --hero-size on #gl (ems × art pixels per em).
+const BODY_EMS = 1.78;
+const TEXELS_PER_EM = 48;
 
 // Extra padding on the invisible drag hit box. Interaction is drag-only.
 const HIT_PAD = 0.35;
@@ -45,11 +49,10 @@ const FLIP_COOLDOWN = 0.6;
 const EDGE_P = 0.04; // near 0 or 1 scroll progress
 const SCROLL_FACE_V = 0.04; // min |scroll speed| to count as a direction
 
-// U-turn arc in depth (nose into −Z). Shallow so it doesn't read as zoom.
+// U-turn arc on the home plane (sideways + dip; no depth change).
 const TURN_RADIUS_K = 0.18; // radius vs half body length
 const TURN_DIP = 0.18; // downward sink mid-turn
 const TURN_PITCH = 0.45; // nose down then up through the turn
-const SETTLE_TIME = 0.9; // glide back to the lane plane
 
 const ESCAPE_SPEED = 3.5; // release shove
 const ESCAPE_TIME = 0.75;
@@ -208,8 +211,6 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
   let model: THREE.Object3D | undefined;
 
   // --- LAYOUT ---
-  const baseDpr = devicePixelRatio || 1;
-  let zoom = 1;
   let scale = 0.8;
   let halfWidth = 7;
   let scroll = 0;
@@ -242,7 +243,7 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
   // so the hit box and drag mapping stay put while the body arcs.
   const pos = new THREE.Vector2();
   const vel = new THREE.Vector2();
-  let depthK = 1; // always 1; hit sizing still divides by it
+  let depthK = 1;
   let swimS = 0; // smoothed swim speed (spring speed is too noisy to steer by)
   let scrollUp = 0; // tips nose up
   let escapeEase = 0;
@@ -258,7 +259,6 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
   let turnT = 1; // 0 → 1 over TURN_TIME; 1 = idle
   let turnP = 0;
   let tiltS = REST_TILT;
-  let settleT = 1; // 0 at turn start, 1 after glide back
   let flipCool = 0;
   let yaw = -REST_TILT; // 0 = right, π = left; in-between = into screen
   let yawVel = 0;
@@ -354,7 +354,7 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
     const h = Math.max(1, innerHeight);
     const halfH = halfWidth / Math.max(1e-4, camera.aspect);
     const hx = (HALF_LENGTH * scale * 1.05) / depthK + HIT_PAD;
-    const hy = (1.0 * scale) / depthK + BOB * zoom + HIT_PAD;
+    const hy = (1.0 * scale) / depthK + BOB * scale + HIT_PAD;
     const pxX = w / (2 * halfWidth);
     const pxY = h / (2 * halfH);
     const x = w / 2 + (pos.x + visXOff - hx) * pxX;
@@ -460,20 +460,19 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
     if (hint) hint.style.opacity = scrollY > 40 ? '0' : '0.6';
   };
 
-  const laneRange = () => Math.max(0, halfWidth - HALF_LENGTH * scale - EDGE_MARGIN * zoom);
+  const laneRange = () => Math.max(0, halfWidth - HALF_LENGTH * scale - EDGE_MARGIN * scale);
 
   const resize = () => {
     const w = Math.max(1, innerWidth);
     const h = Math.max(1, innerHeight);
     const aspect = w / h;
-    zoom = (devicePixelRatio || 1) / baseDpr;
+    const heroPx = parseFloat(getComputedStyle(canvas).fontSize) || 192;
 
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setSize(w, h, false);
-
-    const texelPx = w * zoom < 700 ? 3 : 4;
+    // Draw at art-pixel size; CSS `image-rendering: pixelated` upscales.
+    const texelPx = heroPx / TEXELS_PER_EM;
     const bufferW = Math.max(2, Math.round(w / texelPx));
     const bufferH = Math.max(2, Math.round(h / texelPx));
+    renderer.setSize(bufferW, bufferH, false);
     target.setSize(bufferW, bufferH);
     depthTexture.image.width = bufferW;
     depthTexture.image.height = bufferH;
@@ -482,29 +481,21 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
 
-    halfWidth = Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)) * CAMERA.distance * aspect;
-    const base = clamp(aspect * 0.55, 0.35, 0.85);
-    scale = Math.min(base * zoom, (halfWidth * MAX_WIDTH) / HALF_LENGTH);
+    const halfH = Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)) * CAMERA.distance;
+    halfWidth = halfH * aspect;
+    const pxPerUnit = h / (2 * halfH);
+    scale = Math.min(
+        (BODY_EMS * heroPx) / (2 * HALF_LENGTH * pxPerUnit),
+        (halfWidth * MAX_WIDTH) / HALF_LENGTH,
+    );
     dolphin.scale.setScalar(scale);
 
     readScroll();
   };
 
-  const watchDpr = () => {
-    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
-        'change',
-        () => {
-          resize();
-          watchDpr();
-        },
-        { once: true, signal },
-    );
-  };
-
   addEventListener('resize', resize, { signal });
   addEventListener('scroll', readScroll, { passive: true, signal });
   resize();
-  watchDpr();
 
   let smooth = 0;
   {
@@ -541,7 +532,7 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
     const range = laneRange();
     const pathX = (p * 2 - 1) * range;
     // p=0 → y=1.5, p=1 → y=-1.5 (+ bob)
-    const pathY = 1.5 - p * 3 + Math.sin(animTime * 1.1) * BOB * zoom;
+    const pathY = 1.5 - p * 3 + Math.sin(animTime * 1.1) * BOB * scale;
 
     dragBlend = ease(dragBlend, dragId !== null ? 1 : 0, BLEND_RATE, dt);
 
@@ -619,7 +610,6 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
       turnFrom = turnP;
       turnTo = faceSign < 0 ? 1 : 0;
       turnT = 0;
-      settleT = 0;
       flipTimer = 0;
       flipCool = FLIP_COOLDOWN;
     }
@@ -678,17 +668,14 @@ const start = (canvas: HTMLCanvasElement, hint: HTMLElement | null) => {
     }
 
     // --- U-TURN PATH ---
-    if (turnT > 0.8) settleT = Math.min(1, settleT + dt / SETTLE_TIME);
-    const settle = smoothstep(settleT, 0, 1);
     const R = TURN_RADIUS_K * HALF_LENGTH * scale;
     const arc = Math.sin(w * Math.PI);
-    const zArc = -R * (1 - Math.cos(w * Math.PI)) * (1 - settle) * turnFade;
     const reach = (HALF_LENGTH * scale * Math.abs(Math.cos(yaw))) / depthK + 0.3;
     const allowed = Math.max(0, halfWidth - reach);
     const xRaw = -faceSign * R * arc * turnFade;
     // U-turn x overshoot, clamped on-screen
     const xOff = clamp(xRaw, Math.min(0, -allowed - pos.x), Math.max(0, allowed - pos.x));
-    applyPose(zArc, xOff, -TURN_DIP * arc * turnFade);
+    applyPose(0, xOff, -TURN_DIP * arc * turnFade);
 
     // --- ALIVENESS ---
     escapeTimer = Math.max(0, escapeTimer - dt);
