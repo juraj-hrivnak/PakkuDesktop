@@ -45,7 +45,7 @@ if (root) {
       img.addEventListener('click', () => open(img));
     });
     lb.addEventListener('click', (e) => {
-      if (e.target === lb) close();
+      if (e.target === lb || e.target === lbImg) close();
     });
     lbX?.addEventListener('click', close);
     addEventListener('keydown', (e) => {

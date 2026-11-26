@@ -1,32 +1,46 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("two-column showcase, one-sided features", () => {
-  test("renders two columns; pinned text on one side only; CI/CD is CLI-only", async ({ page }) => {
+  test("intro first, then grouped features with CLI left / Desktop right; CI/CD band", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator(".shots-col")).toHaveCount(2);
-    await expect(page.locator(".shots-h", { hasText: "CLI" })).toBeAttached();
-    await expect(page.locator(".shots-h", { hasText: "Desktop" })).toBeAttached();
-    // only the side labels are pinned; feature texts are not pinned,
-    // they sit in the gaps between screenshots alternating left/right
-    await expect(page.locator(".shots-h h2")).toHaveCount(0);
+    const intro = page.locator(".shots-intro h2");
+    await expect(intro).toHaveText(/best friend/);
+    await expect(page.locator(".shots-h .badge")).toHaveText(["CLI", "Desktop"]);
+    await expect(page.locator(".shots-sides .shots-cli")).toBeVisible();
+    await expect(page.locator(".shots-sides .shots-desk")).toBeVisible();
+    // intro comes before the first feature
+    const order = await page.evaluate(() => {
+      const a = document.querySelector(".shots-intro")!;
+      const b = document.querySelector(".shots-feat")!;
+      return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+    });
+    expect(order).toBeTruthy();
+    // each feature groups its text with one CLI and one Desktop shot
+    const feats = page.locator(".shots-feat");
+    await expect(feats).toHaveCount(4);
+    for (let i = 0; i < 4; i++) {
+      const f = feats.nth(i);
+      await expect(f.locator(".shots-note h3")).toHaveCount(1);
+      await expect(f.locator(".shots-cli figure.shots-item")).toHaveCount(1);
+      await expect(f.locator(".shots-desk figure.shots-item")).toHaveCount(1);
+    }
     await expect(page.locator(".shots-note")).toHaveCount(5);
     await expect(page.locator(".shots-note").first()).toHaveCSS("position", "static");
-    await expect(page.locator(".shots-cli .shots-note")).toHaveCount(3);
-    await expect(page.locator(".shots-desk .shots-note")).toHaveCount(2);
-    await expect(page.locator(".shots-cli .shots-note").first()).toHaveCSS("text-align", "left");
-    await expect(page.locator(".shots-desk .shots-note").first()).toHaveCSS("text-align", "right");
-    // panes are figures; notes are divs — CI/CD has export + Actions on CLI, 4 Desktop panes
-    await expect(page.locator(".shots-cli figure.shots-item")).toHaveCount(6);
-    await expect(page.locator(".shots-desk figure.shots-item")).toHaveCount(4);
-    // CI/CD lives only on the CLI side
-    const ciItems = page.locator('figure.shots-item[data-feat="4"]');
-    await expect(ciItems).toHaveCount(2);
-    await expect(ciItems.first().locator("..")).toHaveClass(/shots-cli/);
-    await expect(page.locator(".shots-desk figure.shots-item[data-feat='4']")).toHaveCount(0);
-    await expect(page.locator('.shots-cli figure.shots-item[data-feat="4"]').last()).toContainText("gh-workflow-run.png");
-    // real screenshots + skeleton placeholders for the missing ones
+    // CI/CD: copy + export on the left, Actions on the right
+    await expect(page.locator(".shots-ci")).toHaveCount(1);
+    await expect(page.locator(".shots-ci .shots-cli .shots-note")).toContainText("CI/CD");
+    await expect(page.locator(".shots-ci .shots-cli figure.shots-item")).toContainText("pakku export");
+    await expect(page.locator(".shots-ci > figure.shots-item")).toContainText("GitHub Actions");
+    const headless = page.locator(".shots-ci a.shots-link");
+    await expect(headless).toHaveText("headlessmc");
+    await expect(headless).toHaveAttribute("href", "https://github.com/headlesshq/headlessmc");
+    // every pane is a real screenshot with a short caption; no command chips
     await expect(page.locator(".shots-cli img.shots-pane").first()).toBeVisible();
-    await expect(page.locator(".pane.ph").first()).toContainText("needed ·");
+    await expect(page.locator("img.shots-pane")).toHaveCount(10);
+    await expect(page.locator(".pane.ph")).toHaveCount(0);
+    await expect(page.locator("figure.shots-item figcaption")).toHaveCount(10);
+    await expect(page.locator(".shots-cmds")).toHaveCount(0);
+    await expect(page.locator(".shots-num")).toHaveCount(0);
     // yeeted sections are gone
     await expect(page.locator(".sec")).toHaveCount(0);
     await expect(page.locator(".steps")).toHaveCount(0);
@@ -42,7 +56,7 @@ test.describe("two-column showcase, one-sided features", () => {
     await expect(h).toHaveCSS("border-top-width", "0px");
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "pakku-yellow"));
     await expect(h).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(h.locator(".badge")).toHaveCSS("color", "rgb(16, 16, 16)");
+    await expect(h.locator(".badge").first()).toHaveCSS("color", "rgb(16, 16, 16)");
   });
 
   test("panes do not scale on scroll; no active highlight", async ({ page }) => {
@@ -56,7 +70,7 @@ test.describe("two-column showcase, one-sided features", () => {
     expect(transformBefore).toBe("none");
 
     await page.evaluate(() => {
-      const el = document.querySelector('.shots-cli .shots-item[data-feat="4"]')!;
+      const el = document.querySelector('.shots-ci .shots-item[data-feat="4"]')!;
       window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - innerHeight * 0.4);
     });
     await page.waitForTimeout(300);
@@ -67,12 +81,10 @@ test.describe("two-column showcase, one-sided features", () => {
     );
     expect(transformAfter).toBe("none");
 
-    const layout = await page.evaluate(() => ({
-      cols: getComputedStyle(document.querySelector(".shots-stage")!).gridTemplateColumns.split(" ").length,
-      children: document.querySelector(".shots-stage")!.children.length,
-    }));
-    expect(layout.cols).toBe(2);
-    expect(layout.children).toBe(2);
+    const cols = await page.evaluate(
+      () => getComputedStyle(document.querySelector(".shots-feat .shots-pair")!).gridTemplateColumns.split(" ").length,
+    );
+    expect(cols).toBe(2);
   });
 
   test("click opens a lightbox; backdrop and X close it", async ({ page }) => {
@@ -83,18 +95,20 @@ test.describe("two-column showcase, one-sided features", () => {
     const lb = page.locator("#lightbox");
     await expect(lb).toBeVisible();
     await expect(lb).toHaveClass(/open/); // animated open
-    await expect(page.locator("#lightboxImg")).toHaveAttribute("src", /screenshot_ls/);
+    await expect(page.locator("#lightboxImg")).toHaveAttribute("src", /cli-ls/);
     await expect(lb).not.toHaveClass(/zoomed/);
     // backdrop fades in
     await expect.poll(async () => page.locator("#lightbox").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
     // lightbox uses the largest srcset variant, not the pixelated pane thumbnail
     const natural = await page.locator("#lightboxImg").evaluate((img: HTMLImageElement) => img.naturalWidth);
     expect(natural).toBeGreaterThan(1500);
-    // click on the image does not zoom
+    // clicking the image itself unzooms (closes), with a zoom-out cursor
+    await expect(page.locator("#lightboxImg")).toHaveCSS("cursor", "zoom-out");
     await page.locator("#lightboxImg").click();
-    await expect(lb).toBeVisible();
-    await expect(lb).not.toHaveClass(/zoomed/);
+    await expect(lb).toBeHidden();
     // click away (backdrop) closes
+    await pane.click();
+    await expect(lb).toBeVisible();
     await page.mouse.click(8, 8);
     await expect(lb).toBeHidden();
     // X button closes too
@@ -202,9 +216,9 @@ test.describe("two-column showcase, one-sided features", () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const state = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth > window.innerWidth,
-      stageDisplay: getComputedStyle(document.querySelector(".shots-stage")!).display,
+      pairDisplay: getComputedStyle(document.querySelector(".shots-feat .shots-pair")!).display,
     }));
     expect(state.overflow).toBe(false);
-    expect(state.stageDisplay).toBe("flex"); // single column
+    expect(state.pairDisplay).toBe("flex"); // CLI and Desktop stack
   });
 });
