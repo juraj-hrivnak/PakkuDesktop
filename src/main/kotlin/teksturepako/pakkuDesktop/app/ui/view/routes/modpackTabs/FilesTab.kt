@@ -30,7 +30,6 @@ import teksturepako.pakkuDesktop.app.ui.component.modpack.project.list.FilesLink
 import teksturepako.pakkuDesktop.app.ui.component.modpack.project.list.FilesPreviewFloatingActions
 import teksturepako.pakkuDesktop.app.ui.component.modpack.project.list.FilesSelectionControls
 import teksturepako.pakkuDesktop.app.ui.component.modpack.project.list.FilesLink
-import teksturepako.pakkuDesktop.app.ui.component.modpack.project.list.rememberFilesLinkListSplitRatio
 import teksturepako.pakkuDesktop.app.ui.component.tree.PathTreeSnapshot
 import teksturepako.pakkuDesktop.app.ui.driver.LocalFilesPanePrep
 import teksturepako.pakkuDesktop.app.ui.model.FilesPreviewMode
@@ -52,7 +51,6 @@ fun FilesTab(publish: (ModpackMsg) -> Unit, model: FilesTabModel) {
     val expandedFolders = remember(tree.folderIds, model.filesCollapsedFolders) {
         tree.folderIds - model.filesCollapsedFolders
     }
-    val splitRatio = rememberFilesLinkListSplitRatio(model.filesSplitRatio, publish)
     val selectableKeys = prep?.selectableKeys ?: emptyList()
     val linkIndexByPathKey = prep?.linkIndexByPathKey ?: emptyMap()
     val focusedProjectUiKey = model.selectedProject?.uiKey()
@@ -89,8 +87,7 @@ fun FilesTab(publish: (ModpackMsg) -> Unit, model: FilesTabModel) {
                     links = links,
                     preparedTree = tree,
                     listState = listState,
-                    splitRatio = splitRatio,
-                    onSplitRatioChange = { splitRatio.value = it },
+                    modelSplitRatio = model.filesSplitRatio,
                     selectedProjectKeys = model.selectedProjectKeys,
                     focusedProjectUiKey = focusedProjectUiKey,
                     filesPreviewMode = model.filesPreviewMode,

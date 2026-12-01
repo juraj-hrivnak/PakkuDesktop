@@ -161,7 +161,12 @@ nucleus.application {
 
     jvmArgs(*baseArgs)
 
-    if (isWindowsX64) jvmArgs("-Dskiko.renderApi=OPENGL")
+    if (isWindowsX64) {
+        jvmArgs(
+            "-Dskiko.renderApi=OPENGL",
+            "-Dskiko.vsync.enabled=false",
+        )
+    }
 
     buildTypes {
         release {

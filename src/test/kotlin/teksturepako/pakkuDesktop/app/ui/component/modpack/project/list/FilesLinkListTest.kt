@@ -90,13 +90,11 @@ class FilesLinkListTest {
         val expandedFolders = remember(tree.folderIds, collapsedFolders) {
             tree.folderIds - collapsedFolders
         }
-        val split = remember { mutableStateOf(0.5f) }
         val indexByKey = remember(links) { links.withIndex().associate { (i, l) -> l.pathKey to i } }
         FilesLinkList(
             links = links,
             listState = listState,
-            splitRatio = split,
-            onSplitRatioChange = { split.value = it },
+            modelSplitRatio = 0.5f,
             selectedProjectKeys = persistentSetOf(),
             focusedProjectUiKey = null,
             filesPreviewMode = mode,

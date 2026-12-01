@@ -28,9 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,13 +95,32 @@ private val FilesListScrollbarGutter = 14.dp
 
 private const val LockFileDisplayName = "pakku-lock.json"
 
+internal data class FilesSplitColumns(
+    val pakkuWidth: Dp,
+    val diskWidth: Dp,
+    val gutterWidth: Dp = FilesLinkGutterWidth,
+    val horizontalPadding: Dp = FilesSplitHorizontalPadding,
+)
+
+private fun filesSplitColumns(maxWidth: Dp, ratio: Float): FilesSplitColumns {
+    val innerWidth = (maxWidth - FilesSplitHorizontalPadding * 2 - FilesLinkGutterWidth).coerceAtLeast(0.dp)
+    val minFraction = if (innerWidth > 0.dp) {
+        (FilesSplitMinPaneWidth / innerWidth).coerceIn(0.05f, 0.45f)
+    } else {
+        0.05f
+    }
+    val r = ratio.coerceIn(minFraction, 1f - minFraction)
+    val pakkuWidth = innerWidth * r
+    val diskWidth = innerWidth - pakkuWidth
+    return FilesSplitColumns(pakkuWidth = pakkuWidth, diskWidth = diskWidth)
+}
+
 @Composable
 fun FilesLinkList(
     links: List<FilesLink>,
     preparedTree: PathTreeSnapshot<FilesLink>? = null,
     listState: LazyListState,
-    splitRatio: State<Float>,
-    onSplitRatioChange: (Float) -> Unit,
+    modelSplitRatio: Float,
     selectedProjectKeys: Set<String>,
     focusedProjectUiKey: String?,
     filesPreviewMode: FilesPreviewMode,
@@ -129,11 +146,11 @@ fun FilesLinkList(
     }
     val typeLabels = remember(configFile) { typeFolderLabels(configFile) }
     val shiftPressed = LocalShiftKeyState.current.pressed
-    val updatedSplit = rememberUpdatedState(splitRatio)
+    val splitRatio = rememberFilesLinkListSplitRatio(modelSplitRatio, publish)
     Column(modifier.fillMaxSize()) {
         FilesLinkListHeader(
-            splitRatio = splitRatio,
-            onSplitRatioChange = onSplitRatioChange,
+            ratio = splitRatio.value,
+            onSplitRatioChange = { splitRatio.value = it },
             filesPreviewMode = filesPreviewMode,
             workingDirLabel = remember { workingPathDisplayName() },
             // Rows below are inset by the scrollbar gutter; the header must split the same width.
@@ -141,13 +158,14 @@ fun FilesLinkList(
         )
         Divider(Orientation.Horizontal)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Box(
+            BoxWithConstraints(
                 Modifier
                     .fillMaxSize()
                     .padding(vertical = 8.dp)
                     .padding(end = FilesListScrollbarGutter)
                     .clipToBounds(),
             ) {
+                val columns = filesSplitColumns(maxWidth, splitRatio.value)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -166,7 +184,7 @@ fun FilesLinkList(
                         item(key = key, contentType = contentType) {
                             FilesLinkRow(
                                 row = row,
-                                splitRatio = { updatedSplit.value.value },
+                                columns = columns,
                                 typeLabels = typeLabels,
                                 selectedProjectKeys = selectedProjectKeys,
                                 focusedProjectUiKey = focusedProjectUiKey,
@@ -178,7 +196,6 @@ fun FilesLinkList(
                                 allLinks = links,
                                 existingDiskFolders = existingDiskFolders,
                                 lastClickedIndex = lastClickedIndex,
-                                onSplitRatioChange = onSplitRatioChange,
                                 publish = publish,
                             )
                         }
@@ -187,7 +204,7 @@ fun FilesLinkList(
                 StickyTreeFolderHeaders(listState, rows) { folderRow ->
                     FilesLinkRow(
                         row = folderRow,
-                        splitRatio = { updatedSplit.value.value },
+                        columns = columns,
                         typeLabels = typeLabels,
                         selectedProjectKeys = selectedProjectKeys,
                         focusedProjectUiKey = focusedProjectUiKey,
@@ -199,7 +216,6 @@ fun FilesLinkList(
                         allLinks = links,
                         existingDiskFolders = existingDiskFolders,
                         lastClickedIndex = lastClickedIndex,
-                        onSplitRatioChange = onSplitRatioChange,
                         publish = publish,
                     )
                 }
@@ -217,7 +233,7 @@ fun FilesLinkList(
 
 @Composable
 fun FilesLinkListHeader(
-    splitRatio: State<Float>,
+    ratio: Float,
     onSplitRatioChange: (Float) -> Unit,
     filesPreviewMode: FilesPreviewMode,
     workingDirLabel: String,
@@ -226,7 +242,7 @@ fun FilesLinkListHeader(
     val pakkuEmphasized = filesPreviewMode != FilesPreviewMode.Fetch
     val diskEmphasized = filesPreviewMode != FilesPreviewMode.Sync
     FilesSplitRow(
-        ratio = splitRatio.value,
+        ratio = ratio,
         modifier = modifier
             .fillMaxWidth()
             .height(FilesSplitHeaderHeight),
@@ -319,9 +335,9 @@ private fun FilesSplitRow(
 }
 
 @Composable
-fun FilesLinkRow(
+private fun FilesLinkRow(
     row: PathTreeRow<FilesLink>,
-    splitRatio: () -> Float,
+    columns: FilesSplitColumns,
     typeLabels: Map<String, String>,
     selectedProjectKeys: Set<String>,
     focusedProjectUiKey: String?,
@@ -333,19 +349,16 @@ fun FilesLinkRow(
     allLinks: List<FilesLink>,
     existingDiskFolders: Set<String>,
     lastClickedIndex: MutableState<Int?>,
-    onSplitRatioChange: (Float) -> Unit,
     publish: (ModpackMsg) -> Unit,
 ) {
     RecomposeProbe("FilesLinkRow")
-    val ratio = splitRatio().coerceIn(0.05f, 0.95f)
-    FilesSplitRow(
-        ratio = ratio,
+    FilesSplitRowWithColumns(
+        columns = columns,
         modifier = Modifier
             .fillMaxWidth()
             .height(TreeRowMinHeight)
             .testTag("FilesLinkRow"),
         gutterChange = (row as? PathTreeRow.Item)?.item?.change,
-        onSplitRatioChange = onSplitRatioChange,
         pakkuCell = {
             when (row) {
                 is PathTreeRow.Folder -> PakkuFolderCell(row, typeLabels)
@@ -437,6 +450,54 @@ fun FilesLinkRow(
             }
         },
     )
+}
+
+@Composable
+private fun FilesSplitRowWithColumns(
+    columns: FilesSplitColumns,
+    modifier: Modifier = Modifier,
+    gutterChange: FilesChangeKind? = null,
+    gutterContent: (@Composable () -> Unit)? = null,
+    pakkuCell: @Composable () -> Unit,
+    diskCell: @Composable () -> Unit,
+) {
+    val borderColor = JewelTheme.globalColors.borders.normal.copy(alpha = 0.22f)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .padding(horizontal = columns.horizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(columns.pakkuWidth)
+                .fillMaxHeight()
+                .clipToBounds(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            pakkuCell()
+        }
+        FilesSplitGutter(
+            change = gutterChange,
+            ratio = 0f,
+            splitAreaPx = 1f,
+            minFraction = 0f,
+            onRatioChange = null,
+            borderColor = borderColor,
+            width = columns.gutterWidth,
+            centerContent = gutterContent,
+        )
+        Box(
+            Modifier
+                .width(columns.diskWidth)
+                .fillMaxHeight()
+                .clipToBounds(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            diskCell()
+        }
+    }
 }
 
 @Composable
